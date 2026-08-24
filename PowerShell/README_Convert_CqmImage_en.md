@@ -134,13 +134,25 @@ paths, in some consoles (e.g. when the process was started in
 `C:\WINDOWS\system32`), get written to the wrong location and cause
 "Access denied" errors.
 
+## Compression strategy
+
+The disk data is compressed as **one continuous RLE stream over the
+entire image** (not reset at every 256-byte sector boundary). This
+matches the strategy used by real CQM files produced by the DOS program
+CopyQM.EXE — the CQM decoder is completely sector-agnostic anyway, so RLE
+runs are free to span sector boundaries. As a result, the output is
+usually only a few hundred bytes larger than a file produced by the
+original tool, instead of several kilobytes larger as with per-sector
+compression.
+
 ## Known limitations
 
 - No comment blocks are written into newly created CQM files (comment
   length is always set to 0). Existing comments in source files are
   correctly skipped when unpacking.
-- For very large images, RAW → CQM compression (per sector, in pure
-  PowerShell code) can take a few seconds to a few minutes.
+- For very large images, processing (CRC calculation and RLE compression,
+  done byte-by-byte in pure PowerShell code) can take a few seconds to a
+  few minutes.
 
 ## Source / License note
 

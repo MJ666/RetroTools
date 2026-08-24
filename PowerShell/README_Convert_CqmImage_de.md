@@ -141,13 +141,26 @@ relative Pfade in manchen Konsolen (z. B. wenn der Prozess in
 `C:\WINDOWS\system32` gestartet wurde) am tatsächlichen Speicherort
 vorbeigeschrieben werden und zu „Access denied“-Fehlern führen.
 
+## Kompressionsstrategie
+
+Die Diskettendaten werden als **ein durchgehender RLE-Strom über das
+gesamte Abbild** komprimiert (nicht zurückgesetzt an jeder 256-Byte-
+Sektorgrenze). Das entspricht der Strategie, die reale, mit dem
+DOS-Programm CopyQM.EXE erzeugte CQM-Dateien verwenden — der CQM-Decoder
+ist ohnehin komplett sektor-unabhängig, RLE-Läufe dürfen also problemlos
+über Sektorgrenzen hinweglaufen. Dadurch fällt das Ergebnis meist nur
+wenige hundert Byte größer aus als eine mit dem Original-Tool erzeugte
+Datei, statt wie bei einer sektorweisen Kompression mehrere Kilobyte
+größer zu werden.
+
 ## Bekannte Einschränkungen
 
 - Es werden keine Kommentarblöcke in neu erzeugten CQM-Dateien geschrieben
   (Kommentarlänge wird immer auf 0 gesetzt). Vorhandene Kommentare in
   Quelldateien werden beim Entpacken korrekt übersprungen.
-- Für sehr große Abbilder kann die RAW → CQM-Komprimierung (sektorweise,
-  in reinem PowerShell-Code) einige Sekunden bis wenige Minuten dauern.
+- Für sehr große Abbilder kann die Verarbeitung (CRC-Berechnung und
+  RLE-Kompression, byteweise in reinem PowerShell-Code) einige Sekunden
+  bis wenige Minuten dauern.
 
 ## Quelle / Lizenzhinweis
 

@@ -259,39 +259,73 @@ function Convert-CqmToRaw {
 }
 
 # ---------------------------------------------------------------------------
-# RAW -> CQM  (port of drv_qm_dump_compressed, per sector)
+# RAW -> CQM  (RLE compression as one continuous stream over the whole image)
+#
+# Note: the MAME driver's own writer (drv_qm_dump_compressed) resets its
+# state at every single sector (256 bytes), which needlessly splits RLE runs
+# that cross a sector boundary and produces a noticeably larger file. Real
+# CQM files created by the original DOS CopyQM.EXE tool do NOT do this -
+# runs are allowed to span sector boundaries. The CQM decoder itself is
+# completely sector-agnostic (it just decodes chunks until the image is
+# full), so a continuous encoder is fully compatible and produces output
+# very close in size to genuine CopyQM files. This function implements
+# that continuous strategy, using the exact same greedy run-detection
+# logic as the original per-sector algorithm, just applied to the whole
+# buffer instead of resetting every 256 bytes.
 # ---------------------------------------------------------------------------
-function Compress-CqmSector {
+$Script:MaxChunkLength = 32767   # int16 max - a chunk's length field is signed 16-bit
+
+function Write-CqmLiteralChunk {
+    param([System.IO.BinaryWriter]$Writer, [byte[]]$Buffer, [long]$Start, [long]$Length)
+    $off = 0L
+    while ($off -lt $Length) {
+        $chunk = [Math]::Min($Script:MaxChunkLength, $Length - $off)
+        $Writer.Write([int16]$chunk)
+        $Writer.Write($Buffer, [int]($Start + $off), [int]$chunk)
+        $off += $chunk
+    }
+}
+
+function Write-CqmRunChunk {
+    param([System.IO.BinaryWriter]$Writer, [byte]$Value, [long]$Length)
+    $off = 0L
+    while ($off -lt $Length) {
+        $chunk = [Math]::Min($Script:MaxChunkLength, $Length - $off)
+        $Writer.Write([int16](-$chunk))
+        $Writer.Write([byte]$Value)
+        $off += $chunk
+    }
+}
+
+function Compress-CqmStream {
     param(
-        [byte[]]$Sector,
-        [int]$SectorSize,
+        [byte[]]$Buffer,
         [System.IO.BinaryWriter]$Writer
     )
 
-    $p = 0
-    $i = 0
-    $l = 0
-    $limit = $SectorSize - 4
+    $n = [long]$Buffer.Length
+    $p = 0L
+    $i = 0L
+    $l = 0L
+    $limit = $n - 4
 
     while ($l -lt $limit) {
 
-        $a = $Sector[$p + $i]
-        if (($a -eq $Sector[$p + $i + 1]) -and ($a -eq $Sector[$p + $i + 2]) -and ($a -eq $Sector[$p + $i + 3])) {
+        $a = $Buffer[$p + $i]
+        if (($a -eq $Buffer[$p + $i + 1]) -and ($a -eq $Buffer[$p + $i + 2]) -and ($a -eq $Buffer[$p + $i + 3])) {
 
             if ($i -gt 0) {
-                $Writer.Write([int16]$i)
-                $Writer.Write($Sector, $p, $i)
+                Write-CqmLiteralChunk -Writer $Writer -Buffer $Buffer -Start $p -Length $i
                 $p += $i
                 $i = 0
             }
 
-            $runVal = $Sector[$p]
-            $runLen = 0
-            while (($l -lt $SectorSize) -and ($Sector[$p] -eq $runVal)) {
+            $runVal = $Buffer[$p]
+            $runLen = 0L
+            while (($l -lt $n) -and ($Buffer[$p] -eq $runVal)) {
                 $runLen++; $l++; $p++
             }
-            $Writer.Write([int16](-$runLen))
-            $Writer.Write([byte]$runVal)
+            Write-CqmRunChunk -Writer $Writer -Value $runVal -Length $runLen
             $i = 0
         }
         else {
@@ -300,10 +334,9 @@ function Compress-CqmSector {
         }
     }
 
-    if (($i -gt 0) -or ($l -lt $SectorSize)) {
-        $i += ($SectorSize - $l)
-        $Writer.Write([int16]$i)
-        $Writer.Write($Sector, $p, $i)
+    if (($i -gt 0) -or ($l -lt $n)) {
+        $i += ($n - $l)
+        Write-CqmLiteralChunk -Writer $Writer -Buffer $Buffer -Start $p -Length $i
     }
 }
 
@@ -322,24 +355,21 @@ function Convert-RawToCqm {
         throw "RAW file does not match the geometry: expected $expected bytes ($SectorsPerTrack sectors/track x $Heads heads x $Tracks tracks x $SectorSize bytes), found $($Image.Length) bytes."
     }
 
-    $ms = New-Object System.IO.MemoryStream
-    $writer = New-Object System.IO.BinaryWriter($ms)
+    Write-Progress -Activity "Computing CRC"
     [uint32]$crc = 0
-
-    for ($s = 0; $s -lt $nSectors; $s++) {
-        $offset = $s * $SectorSize
-        $sector = New-Object byte[] $SectorSize
-        [Array]::Copy($Image, $offset, $sector, 0, $SectorSize)
-
-        foreach ($b in $sector) { $crc = Update-CqmCrc -Crc $crc -Byte $b }
-
-        Compress-CqmSector -Sector $sector -SectorSize $SectorSize -Writer $writer
-
-        if (($s % 200) -eq 0) {
-            Write-Progress -Activity "Compressing sectors" -Status "$s / $nSectors" -PercentComplete ([int](100 * $s / [math]::Max(1,$nSectors)))
+    for ($n = 0; $n -lt $Image.Length; $n++) {
+        $crc = Update-CqmCrc -Crc $crc -Byte $Image[$n]
+        if (($n % 65536) -eq 0) {
+            Write-Progress -Activity "Computing CRC" -PercentComplete ([int](100 * $n / $Image.Length))
         }
     }
-    Write-Progress -Activity "Compressing sectors" -Completed
+    Write-Progress -Activity "Computing CRC" -Completed
+
+    Write-Progress -Activity "Compressing image"
+    $ms = New-Object System.IO.MemoryStream
+    $writer = New-Object System.IO.BinaryWriter($ms)
+    Compress-CqmStream -Buffer $Image -Writer $writer
+    Write-Progress -Activity "Compressing image" -Completed
 
     $writer.Flush()
     $compressed = $ms.ToArray()
