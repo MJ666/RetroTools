@@ -71,7 +71,7 @@ param(
     [int]$Interleave = 0,
     [int]$Skew = 0,
     [byte]$Density = 0,
-    [byte]$Blind = 0,
+    [byte]$Blind = 1,
     [string]$Description,
     [string]$VolumeLabel = '** NONE **'
 )
