@@ -140,10 +140,26 @@ The disk data is compressed as **one continuous RLE stream over the
 entire image** (not reset at every 256-byte sector boundary). This
 matches the strategy used by real CQM files produced by the DOS program
 CopyQM.EXE — the CQM decoder is completely sector-agnostic anyway, so RLE
-runs are free to span sector boundaries. As a result, the output is
-usually only a few hundred bytes larger than a file produced by the
-original tool, instead of several kilobytes larger as with per-sector
-compression.
+runs are free to span sector boundaries.
+
+**Minimum run length for RLE runs:** a RUN chunk always costs a fixed 3
+bytes (2-byte length + 1-byte value), and breaking it out of an open
+literal chunk forces a new literal chunk afterward with its own 2-byte
+header that would not otherwise be needed — 5 bytes of overhead,
+regardless of the run length L. If those L bytes had simply stayed
+literal instead, they would cost exactly L bytes (no extra header, since
+they're part of an already-open literal chunk). At L=5 this is an exact
+wash (5 vs. 5 bytes) — there is **no causal benefit** to splitting here,
+only a purely data-dependent coincidence in how it happens to shift the
+read position for whatever text follows. A real, guaranteed saving only
+appears from L=6 upward (6 bytes literal vs. 5 bytes split = 1 byte
+saved). The original CopyQM/MAME algorithm uses a fixed threshold of L=4
+and wastes space on short runs as a result (an isolated 4-byte run like
+the "0000" in `"LD HL,0000H"` costs 5 bytes instead of 4). This script
+uses **L=6** as its threshold — the only value at which splitting only
+ever happens when it provably helps — which in practice still produces
+files even slightly **smaller** than the original tool's output on
+real-world data.
 
 ## Known limitations
 

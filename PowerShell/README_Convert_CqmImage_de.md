@@ -148,10 +148,25 @@ gesamte Abbild** komprimiert (nicht zurückgesetzt an jeder 256-Byte-
 Sektorgrenze). Das entspricht der Strategie, die reale, mit dem
 DOS-Programm CopyQM.EXE erzeugte CQM-Dateien verwenden — der CQM-Decoder
 ist ohnehin komplett sektor-unabhängig, RLE-Läufe dürfen also problemlos
-über Sektorgrenzen hinweglaufen. Dadurch fällt das Ergebnis meist nur
-wenige hundert Byte größer aus als eine mit dem Original-Tool erzeugte
-Datei, statt wie bei einer sektorweisen Kompression mehrere Kilobyte
-größer zu werden.
+über Sektorgrenzen hinweglaufen.
+
+**Mindest-Lauflänge für RLE-Läufe:** Ein RUN-Chunk kostet immer fix 3 Byte
+(2 Byte Länge + 1 Byte Wert), erzwingt danach aber einen neuen
+Literal-Chunk mit eigenem 2-Byte-Header, der sonst nicht nötig wäre —
+macht 5 Byte Overhead, unabhängig von der Lauflänge L. Bleiben die L
+Bytes stattdessen literal, kosten sie schlicht L Byte (kein zusätzlicher
+Header, da Teil eines bereits offenen Literal-Chunks). Bei L=5 ist das
+exakt gleich teuer (5 vs. 5 Byte) — es gibt dabei **keinen kausal
+begründbaren Vorteil**, nur einen rein datenabhängigen Zufallseffekt
+darauf, wie sich die Leseposition für den nachfolgenden Text verschiebt.
+Einen echten, garantierten Gewinn gibt es erst ab L=6 (6 Byte literal vs.
+5 Byte gesplittet = 1 Byte gespart). Der Original-CopyQM/MAME-Algorithmus
+verwendet fest L=4 und verschenkt dadurch bei kurzen Läufen Platz (z. B.
+kostet ein isolierter 4er-Lauf wie in `"LD HL,0000H"` 5 statt 4 Byte).
+Dieses Skript verwendet **L=6** als Schwelle — der einzige Wert, bei dem
+ein Splitten ausschließlich dann passiert, wenn es nachweislich hilft —
+und erzeugt dadurch auf echten Daten trotzdem noch etwas **kleinere**
+Dateien als das Original-Tool.
 
 ## Bekannte Einschränkungen
 

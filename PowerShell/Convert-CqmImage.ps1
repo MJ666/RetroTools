@@ -269,11 +269,25 @@ function Convert-CqmToRaw {
 # completely sector-agnostic (it just decodes chunks until the image is
 # full), so a continuous encoder is fully compatible and produces output
 # very close in size to genuine CopyQM files. This function implements
-# that continuous strategy, using the exact same greedy run-detection
-# logic as the original per-sector algorithm, just applied to the whole
-# buffer instead of resetting every 256 bytes.
+# that continuous strategy.
+#
+# Minimum run length: a RUN chunk always costs a fixed 3 bytes (2-byte
+# length + 1-byte value), and breaking it out of an open literal chunk
+# always forces a *new* literal chunk afterward with its own 2-byte
+# header that would not otherwise be needed - so splitting costs 5 bytes
+# of fixed overhead versus L bytes if the run had simply stayed literal.
+# At L=5 this is an exact wash (5 vs. 5 bytes) - there is no causal
+# benefit to splitting, only a data-dependent coincidence in how it
+# happens to shift the parser's position for whatever follows. Splitting
+# only has a *guaranteed*, non-coincidental benefit from L=6 upward
+# (6 bytes literal vs. 5 bytes split - a real 1-byte saving). The
+# original CopyQM/MAME algorithm uses a fixed minimum of 4, which is
+# actually a net loss for isolated 4-byte runs (costs 5 bytes instead
+# of 4). We use 6 here as the threshold that only ever splits when it
+# provably helps.
 # ---------------------------------------------------------------------------
 $Script:MaxChunkLength = 32767   # int16 max - a chunk's length field is signed 16-bit
+$Script:MinRunLength = 6         # see cost analysis above
 
 function Write-CqmLiteralChunk {
     param([System.IO.BinaryWriter]$Writer, [byte[]]$Buffer, [long]$Start, [long]$Length)
@@ -307,12 +321,18 @@ function Compress-CqmStream {
     $p = 0L
     $i = 0L
     $l = 0L
-    $limit = $n - 4
+    $minRun = $Script:MinRunLength
+    $limit = $n - $minRun
 
     while ($l -lt $limit) {
 
         $a = $Buffer[$p + $i]
-        if (($a -eq $Buffer[$p + $i + 1]) -and ($a -eq $Buffer[$p + $i + 2]) -and ($a -eq $Buffer[$p + $i + 3])) {
+        $isRun = $true
+        for ($k = 1; $k -lt $minRun; $k++) {
+            if ($Buffer[$p + $i + $k] -ne $a) { $isRun = $false; break }
+        }
+
+        if ($isRun) {
 
             if ($i -gt 0) {
                 Write-CqmLiteralChunk -Writer $Writer -Buffer $Buffer -Start $p -Length $i
