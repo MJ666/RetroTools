@@ -10,8 +10,8 @@
     Volltextsuche nach Byte-Mustern/Text, und eine Uebersicht ueber leere (0xE5- oder
     0xFF-gefuellte) Bereiche.
 
-    GEOMETRIE (verifiziert gegen das UDOS-Systemhandbuch, Abschn. 5, und gegen reale
-    Diskettenimages): 80 Spuren x 32 Sektoren x 256 Byte = 655.360 Byte.
+    GEOMETRIE (laut UDOS-Systemhandbuch, Abschn. 5, und UDOS.TEXT):
+    80 Spuren x 32 Sektoren x 256 Byte = 655.360 Byte.
         Offset(Record, Spur) = Spur * 8192 + Record * 256
         Record 0-31, Spur 0-79.
 
@@ -35,8 +35,13 @@
     Zeigt den Sektor bei -Record/-Track als ZEIGERSEKTOR decodiert an (Abschn. 5.2.4):
     Rueckwaertszeiger, Adressliste, ADRCTR, BCKZGR, FORZGR.
 
+.PARAMETER DecodeAllocationMap
+    Zeigt den Diskettenbelegungsplan (Spur 23, Sektor 0-1) decodiert an: Diskettenname,
+    gespeicherte Zaehler, gezaehlte Bits und die Belegung je Spur (1 = belegt, Zeichen n =
+    Sektor n). Mit -Record/-Track nicht noetig - die Lage ist fest.
+
 .PARAMETER FindPattern
-    Sucht einen Hex-String (z.B. "0F16") im gesamten Image, listet alle Fundstellen
+    Sucht einen Hex-String (z.B. "4A5B") im gesamten Image, listet alle Fundstellen
     inkl. (Record,Spur).
 
 .PARAMETER FindText
@@ -50,11 +55,14 @@
     # Sektor bei Record=0, Spur=22 anzeigen (rohe Bytes):
     .\Sektor-Explorer.ps1 -Path .\Image.img -Record 0 -Track 22
 
+    # Belegungsplan anzeigen:
+    .\Sektor-Explorer.ps1 -Path .\Image.img -DecodeAllocationMap
+
     # Denselben Sektor als Deskriptor decodieren:
     .\Sektor-Explorer.ps1 -Path .\Image.img -Record 0 -Track 22 -DecodeDescriptor
 
-    # Einen als "corrupt" gemeldeten Deskriptor pruefen, z.B. bei ENDP (Record/Spur
-    # aus der metadata.json von Extract-UDOS.ps1 -> descriptor.record/track):
+    # Einen als "corrupt" gemeldeten Deskriptor pruefen (Record/Spur aus der
+    # metadata.json von Extract-UDOS.ps1 -> descriptor.record/track):
     .\Sektor-Explorer.ps1 -Path .\Image.img -Record 5 -Track 12 -DecodeDescriptor
 
     # Nach Text suchen:
@@ -92,6 +100,9 @@ param(
     [Parameter(ParameterSetName = 'DecodePointerBlock')]
     [switch]$DecodePointerBlock,
 
+    [Parameter(ParameterSetName = 'DecodeAllocationMap')]
+    [switch]$DecodeAllocationMap,
+
     [Parameter(ParameterSetName = 'FindPattern')]
     [string]$FindPattern,
 
@@ -102,7 +113,7 @@ param(
     [switch]$ShowEmptyRanges
 )
 
-# ---- Diskettengeometrie (verifiziert - siehe Dokumentation) ----
+# ---- Diskettengeometrie (siehe Dokumentation) ----
 $SectorSize      = 256
 $SectorsPerTrack = 32
 $TrackBytes      = $SectorsPerTrack * $SectorSize   # 8192
@@ -221,8 +232,18 @@ switch ($PSCmdlet.ParameterSetName) {
         [Array]::Copy($bytes, $off, $d, 0, 256)
 
         $adrctr = [int]$d[0xFA] + ([int]$d[0xFB] * 256)
+        # UDOS.TEXT 3.2.3: 00H-F9H sind 125 Adress-Slots. Im ERSTEN Zeigersektor einer Datei
+        # steht in Slot 0 die Adresse des Deskriptors (dann ist Byte 00/01 gleich BCKZGR);
+        # in Folgebloecken beginnen die Datenadressen schon bei 00H.
+        $isFirstBlock = ($d[0x00] -eq $d[0xFC] -and $d[0x01] -eq $d[0xFD])
+        $start = 0
+        if ($isFirstBlock) { $start = 2 }
         Write-Host ("=== Zeigersektor bei Record={0}, Spur={1} (Offset 0x{2:x6}) ===" -f $Record, $Track, $off) -ForegroundColor Yellow
-        Write-Host ("Rueckwaertszeiger : Record={0} Spur={1}" -f $d[0x00], $d[0x01])
+        if ($isFirstBlock) {
+            Write-Host ("Block-Art         : ERSTER Block (Slot 0 = Deskriptor-Adresse: Record={0} Spur={1})" -f $d[0x00], $d[0x01])
+        } else {
+            Write-Host "Block-Art         : FOLGEBLOCK (Datenadressen beginnen bei Byte 00H)"
+        }
         Write-Host ("ADRCTR (letzter gueltiger Eintrag bei Byte-Offset): 0x{0:x2} ({1})" -f $adrctr, $adrctr)
         Write-Host ("BCKZGR            : Record={0} Spur={1}" -f $d[0xFC], $d[0xFD])
         $forRec = $d[0xFE]; $forTrk = $d[0xFF]
@@ -230,7 +251,7 @@ switch ($PSCmdlet.ParameterSetName) {
         Write-Host ("FORZGR            : {0}" -f $forInfo)
         Write-Host ""
         Write-Host "Adressliste:" -ForegroundColor DarkGray
-        $i = 0x02
+        $i = $start
         $n = 0
         while ($i -le $adrctr -and $i -lt 0xFA) {
             Write-Host ("  [{0,3}] Record={1,2} Spur={2,2}" -f $n, $d[$i], $d[$i+1])
@@ -240,6 +261,92 @@ switch ($PSCmdlet.ParameterSetName) {
         Write-Host ""
         Write-Host "Rohbytes:" -ForegroundColor DarkGray
         Show-Hexdump -Data $d -BaseOffset 0 -Len 256
+    }
+
+    'DecodeAllocationMap' {
+        $mapOff = Get-Offset -Record 0 -Track 23
+        if ($mapOff + 0x180 -gt $bytes.Length) { Write-Error "Belegungsplan liegt ausserhalb des Images."; return }
+        $m = New-Object byte[] 0x180
+        [Array]::Copy($bytes, $mapOff, $m, 0, 0x180)
+
+        $nameSb = New-Object System.Text.StringBuilder
+        for ($i = 0; $i -lt 0x18; $i++) {
+            $c = [int]$m[$i]
+            if ($c -eq 0x0D -or $c -eq 0x00) { break }
+            if ($c -ge 32 -and $c -le 126) { [void]$nameSb.Append([char]$c) } else { [void]$nameSb.Append('.') }
+        }
+        $storedUsed = [int]$m[0x177] + ([int]$m[0x178] * 256)
+        $storedFree = [int]$m[0x17C] + ([int]$m[0x17D] * 256)
+        $masks = @(0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01)
+
+        $fillVals = @{}
+        for ($i = 0x158; $i -le 0x176; $i++) { $fillVals[[string][int]$m[$i]] = 1 }
+        $fillList = (($fillVals.Keys | Sort-Object { [int]$_ } | ForEach-Object { '{0:X2}' -f [int]$_ }) -join ' ')
+        $fillProfile = ''
+        if ($fillVals.Count -eq 1) {
+            $fb = [int]$m[0x158]
+            if ($fb -eq 0x00) { $fillProfile = ' (PC1715)' }
+            elseif ($fb -eq 0x77) { $fillProfile = ' (P8000)' }
+            elseif ($fb -eq 0xFF) { $fillProfile = ' (A5120 / UDOS 5.0)' }
+        }
+
+        Write-Host ("=== Belegungsplan (Spur 23, Sektor 0-1, Offset 0x{0:x6}, 180H Byte) ===" -f $mapOff) -ForegroundColor Yellow
+        Write-Host ""
+        Write-Host "--- Kopf und Zaehler ---" -ForegroundColor Cyan
+        Write-Host ("000H-017H Diskettenname   : '{0}'" -f $nameSb.ToString().TrimEnd())
+        Write-Host ("          roh             : {0}" -f ((($m[0..0x17]) | ForEach-Object { '{0:X2}' -f $_ }) -join ' '))
+        Write-Host ("158H-176H Fuellbyte(s)    : {0}{1}" -f $fillList, $fillProfile)
+        Write-Host ("177H/178H belegt (Plan)   : {0}" -f $storedUsed)
+        $b179 = [int]$m[0x179]; $b17A = [int]$m[0x17A]; $b17B = [int]$m[0x17B]
+        $c179 = if ($b179 -eq 0x00) { 'ok' } else { 'ungueltig, erwartet 00H' }
+        $c17A = if ($b17A -eq 0x20 -or $b17A -eq 0x10) { 'ok' } else { 'ungueltig, erwartet 20H oder 10H' }
+        $c17B = if ($b17B -eq 0x50 -or $b17B -eq 0x28) { 'ok' } else { 'ungueltig, erwartet 50H oder 28H' }
+        Write-Host ("179H      unbenutzt       : {0:X2}H ({1})" -f $b179, $c179)
+        Write-Host ("17AH      Sektoren/Spur   : {0:X2}H = {0} ({1})" -f $b17A, $c17A)
+        Write-Host ("17BH      Format. Spuren  : {0:X2}H = {0} ({1})" -f $b17B, $c17B)
+        Write-Host ("17CH/17DH frei (Plan)     : {0}" -f $storedFree)
+        Write-Host ("17EH/17FH roh             : {0}" -f ((($m[0x17E..0x17F]) | ForEach-Object { '{0:X2}' -f $_ }) -join ' '))
+        Write-Host ("Summe belegt + frei       : {0} Sektoren = {1} Spuren" -f ($storedUsed + $storedFree), (($storedUsed + $storedFree) / 32))
+        Write-Host ""
+        Write-Host "--- Belegung je Spur (018H-157H, 4 Byte je Spur, MSB zuerst, 1 = belegt) ---" -ForegroundColor Cyan
+        Write-Host "Spur Bytes        belegt frei  Sektoren 0..31                    Freie Sektoren" -ForegroundColor DarkGray
+        $usedAll = 0
+        $usedFirst77 = 0
+        for ($t = 0; $t -lt 80; $t++) {
+            $sb = New-Object System.Text.StringBuilder
+            $cnt = 0
+            $freeNums = New-Object System.Collections.Generic.List[int]
+            $hexParts = New-Object System.Collections.Generic.List[string]
+            for ($k = 0; $k -lt 4; $k++) {
+                $b = [int]$m[0x18 + ($t * 4) + $k]
+                [void]$hexParts.Add(('{0:X2}' -f $b))
+                for ($bit = 0; $bit -lt 8; $bit++) {
+                    if (($b -band $masks[$bit]) -ne 0) { [void]$sb.Append('1'); $cnt++ }
+                    else { [void]$sb.Append('0'); [void]$freeNums.Add(($k * 8) + $bit) }
+                }
+            }
+            $usedAll += $cnt
+            if ($t -lt 77) { $usedFirst77 += $cnt }
+            # freie Sektoren als Bereiche
+            $ranges = New-Object System.Collections.Generic.List[string]
+            $ri = 0
+            while ($ri -lt $freeNums.Count) {
+                $rs = $freeNums[$ri]
+                $re = $rs
+                while (($ri + 1) -lt $freeNums.Count -and $freeNums[$ri + 1] -eq ($re + 1)) { $ri++; $re = $freeNums[$ri] }
+                if ($re -gt $rs) { [void]$ranges.Add(('{0}-{1}' -f $rs, $re)) } else { [void]$ranges.Add(('{0}' -f $rs)) }
+                $ri++
+            }
+            $freeText = if ($ranges.Count -eq 0) { '-' } elseif ($ranges.Count -eq 1 -and $freeNums.Count -eq 32) { 'alle' } else { $ranges -join ',' }
+            Write-Host ("{0,3}  {1}  {2,6} {3,4}  {4}  {5}" -f $t, ($hexParts -join ' '), $cnt, (32 - $cnt), $sb.ToString(), $freeText)
+        }
+        Write-Host ""
+        Write-Host "--- Auswertung ---" -ForegroundColor Cyan
+        Write-Host ("Bits belegt ueber Spur 0-76 (77 Spuren) : {0} belegt, {1} frei" -f $usedFirst77, ((77 * 32) - $usedFirst77))
+        Write-Host ("Bits belegt ueber Spur 0-79 (80 Spuren) : {0} belegt, {1} frei" -f $usedAll, ((80 * 32) - $usedAll))
+        if ($storedUsed -eq $usedFirst77) { Write-Host "Zaehler 'belegt' passt zu Spur 0-76 (P8000-Format)." -ForegroundColor Green }
+        elseif ($storedUsed -eq $usedAll) { Write-Host "Zaehler 'belegt' passt zu Spur 0-79." -ForegroundColor Green }
+        else { Write-Host "Zaehler 'belegt' passt weder zu 77 noch zu 80 Spuren." -ForegroundColor Red }
     }
 
     'FindPattern' {
