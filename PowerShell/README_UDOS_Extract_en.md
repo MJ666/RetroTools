@@ -146,6 +146,20 @@ with all files:
   loader, 34 sectors GET/SAVE package); these show up as `ORPHAN`. Further isolated sectors without
   a file are usually marked bad during formatting, or lost.
 
+### 4.3 System areas of a system disk
+
+A system disk has 38 additional sectors in use (according to the manual 4 for the bootstrap loader and 34 for the
+GET/SAVE program package). They do not belong to any file:
+
+| Area | Sectors | Content |
+|---|---|---|
+| Bootstrap loader | Track 0 sector 0; track 16H (22) sectors 7, 8, 9 | 80H bytes bootstrap, 300H bytes second-stage loader |
+| GET/SAVE package | Track 21 sectors 0–15; track 22 sectors 12–15; track 23 sectors 2–15 | 34 sectors |
+
+The manual names "track 16" for the second-stage loader; the track number is hexadecimal (16H = 22). The GET/SAVE
+sector assignment follows from the used sectors that belong to no file on system disks. An area counts as present
+when all its sectors are marked used in the allocation map and none of them belongs to a file.
+
 ## 5. Extract-UDOS.ps1
 
 ```powershell
@@ -164,6 +178,7 @@ with all files:
 | `-DryRun` | Analysis and JSON only, no files |
 | `-FileInfo` | Write `<name>.fileinfo` for every extracted file |
 | `-UnderscoreDots` | Replace dots in the host file name by `_` |
+| `-ExtractSystem` | Write the system areas as `UDOS_BOOTLOADER.bin` (1024 bytes) and `UDOS_GETSAVE.bin` (8704 bytes) if present (section 4.3) |
 | `-TrimAtEof` | Cut ASCII files (type A) at the first FFH byte (END OF FILE); leftovers after it are dropped |
 | `-LegacyDirectoryScan` | Reconstruct the directory heuristically from the whole image (only for a damaged directory) |
 | `-NoAllocationCheck` | Do not check the allocation map |
@@ -260,6 +275,7 @@ writes `W E L S R F` in that order.
                       allocation_consistent, referenced_sectors, trailer_bytes_0x179_0x17F,
                       unallocated_references, cross_links, invalid_references,
                       orphan_sectors, issues, tracks },
+  "system_area":    [ { name, present, file, sectors: [ { record, track } ] } ],
   "files": [ … ]
 }
 ```

@@ -83,6 +83,16 @@
     Reste frueherer Dateiinhalte stehen (z.B. bei Satzlaenge 4096 durch den Editor).
     Die .fileinfo-Angaben bleiben unveraendert (Originalwerte des Deskriptors).
 
+.PARAMETER ExtractSystem
+    Schreibt zusaetzlich die Systembereiche einer Systemdiskette als Rohdaten (ganze Sektoren):
+      UDOS_BOOTLOADER.bin  4 Sektoren: Spur 0 Sektor 0 (Urlader, 80H Byte) und
+                           Spur 16H (22) Sektoren 7, 8, 9 (zweiter Lader, 300H Byte)
+      UDOS_GETSAVE.bin     34 Sektoren GET/SAVE-Programmpaket: Spur 21 Sektoren 0-15,
+                           Spur 22 Sektoren 12-15, Spur 23 Sektoren 2-15 (aufsteigend)
+    Ein Bereich gilt als vorhanden, wenn alle seine Sektoren im Belegungsplan belegt und keiner
+    Datei zugeordnet sind. Die Erkennung steht auch ohne diesen Schalter in der Konsole und in
+    der JSON-Datei (system_area).
+
 .PARAMETER LegacyDirectoryScan
     Directory nicht ueber die Zeigerkette lesen, sondern per Heuristik das ganze Image
     nach Directory-artigen Sektoren absuchen (nur fuer Images mit defektem Directory;
@@ -112,6 +122,8 @@ param(
     [switch]$UnderscoreDots,
 
     [switch]$TrimAtEof,
+
+    [switch]$ExtractSystem,
 
     [switch]$LegacyDirectoryScan,
 
@@ -1022,6 +1034,32 @@ $dirJson = [ordered]@{
     record_addresses        = @($dir.RecordAddresses | ForEach-Object { [ordered]@{ record = $_[0]; track = $_[1] } })
 }
 
+# ---- Systembereiche (Urlader, GET/SAVE-Paket) erkennen ----
+$systemAreas = New-Object System.Collections.Generic.List[object]
+$bootSectors = @(@(0, 0), @(7, 22), @(8, 22), @(9, 22))
+$getSaveSectors = New-Object System.Collections.Generic.List[object]
+for ($r = 0; $r -le 15; $r++) { $getSaveSectors.Add(@($r, 21)) }
+for ($r = 12; $r -le 15; $r++) { $getSaveSectors.Add(@($r, 22)) }
+for ($r = 2; $r -le 15; $r++) { $getSaveSectors.Add(@($r, 23)) }
+foreach ($def in @(
+        @{ Key = 'bootloader'; FileName = 'UDOS_BOOTLOADER.bin'; Label = 'Urlader (4 Sektoren)'; Sectors = $bootSectors },
+        @{ Key = 'get_save';   FileName = 'UDOS_GETSAVE.bin';    Label = 'GET/SAVE-Paket (34 Sektoren)'; Sectors = $getSaveSectors.ToArray() })) {
+    $present = ($null -ne $allocMap)
+    foreach ($sc in $def.Sectors) {
+        $sidx = ($sc[1] * $SectorsPerTrack) + $sc[0]
+        if ($null -eq $allocMap -or -not $allocMap.Used[$sidx] -or -not [string]::IsNullOrEmpty($ownerOf[$sidx])) { $present = $false; break }
+    }
+    $systemAreas.Add([PSCustomObject]@{
+        Key = $def.Key; FileName = $def.FileName; Label = $def.Label
+        Sectors = $def.Sectors; Present = $present
+    })
+}
+Write-Host ""
+foreach ($sa in $systemAreas) {
+    $txt = if ($sa.Present) { 'vorhanden' } else { 'nicht vorhanden' }
+    Write-Host ("Systembereich     : {0}: {1}" -f $sa.Label, $txt)
+}
+
 $jsonRoot = [ordered]@{
     generator = "Extract-UDOS.ps1 $ScriptVersion"
     image     = [ordered]@{
@@ -1035,6 +1073,14 @@ $jsonRoot = [ordered]@{
     }
     directory      = $dirJson
     allocation_map = $allocJson
+    system_area    = @($systemAreas | ForEach-Object {
+            [ordered]@{
+                name    = $_.Key
+                present = $_.Present
+                file    = $_.FileName
+                sectors = @($_.Sectors | ForEach-Object { [ordered]@{ record = $_[0]; track = $_[1] } })
+            }
+        })
     files          = @($jsonFiles)
 }
 
@@ -1187,6 +1233,28 @@ foreach ($f in $fileResults) {
     } catch {
         Write-Warning "Fehler bei '$($f.Name)': $_"
         $writeErrors++
+    }
+}
+
+if ($ExtractSystem) {
+    foreach ($sa in $systemAreas) {
+        if (-not $sa.Present) {
+            Write-Host ("Systembereich '{0}' nicht vorhanden - nicht extrahiert." -f $sa.Label) -ForegroundColor DarkYellow
+            continue
+        }
+        try {
+            $buf = New-Object byte[] ($sa.Sectors.Count * $SectorSize)
+            $bpos = 0
+            foreach ($sc in $sa.Sectors) {
+                [Array]::Copy($bytes, (Get-Offset -Record $sc[0] -Track $sc[1]), $buf, $bpos, $SectorSize)
+                $bpos += $SectorSize
+            }
+            [System.IO.File]::WriteAllBytes((Join-Path $OutputDirResolved $sa.FileName), $buf)
+            Write-Host ("Systembereich geschrieben: {0} ({1} Byte)" -f $sa.FileName, $buf.Length) -ForegroundColor Green
+        } catch {
+            Write-Warning "Fehler bei Systembereich '$($sa.FileName)': $_"
+            $writeErrors++
+        }
     }
 }
 

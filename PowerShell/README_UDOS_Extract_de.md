@@ -146,6 +146,20 @@ zusätzlich mit allen Dateien ab:
   GET/SAVE-Paket); diese erscheinen als `ORPHAN`. Weitere einzelne Sektoren ohne Datei sind meist
   beim Formatieren als defekt markiert oder verloren.
 
+### 4.3 Systembereiche einer Systemdiskette
+
+Auf einer Systemdiskette sind zusätzlich 38 Sektoren belegt (laut Handbuch 4 für den Urlader und 34 für das
+GET/SAVE-Programmpaket). Sie gehören zu keiner Datei:
+
+| Bereich | Sektoren | Inhalt |
+|---|---|---|
+| Urlader | Spur 0 Sektor 0; Spur 16H (22) Sektoren 7, 8, 9 | 80H Byte Urlader, 300H Byte zweiter Lader |
+| GET/SAVE-Paket | Spur 21 Sektoren 0–15; Spur 22 Sektoren 12–15; Spur 23 Sektoren 2–15 | 34 Sektoren |
+
+Das Handbuch nennt "Spur 16" für den zweiten Lader; die Spurnummer ist hexadezimal (16H = 22). Die Zuordnung der
+GET/SAVE-Sektoren ergibt sich aus den belegten, keiner Datei zugeordneten Sektoren auf Systemdisketten.
+Ein Bereich gilt als vorhanden, wenn alle seine Sektoren im Belegungsplan belegt und keiner Datei zugeordnet sind.
+
 ## 5. Extract-UDOS.ps1
 
 ```powershell
@@ -164,6 +178,7 @@ zusätzlich mit allen Dateien ab:
 | `-DryRun` | nur Analyse und JSON, keine Dateien |
 | `-FileInfo` | zu jeder extrahierten Datei `<Name>.fileinfo` schreiben |
 | `-UnderscoreDots` | Punkte im Namen der Wirtsdatei durch `_` ersetzen |
+| `-ExtractSystem` | Systembereiche als `UDOS_BOOTLOADER.bin` (1024 Byte) und `UDOS_GETSAVE.bin` (8704 Byte) schreiben, falls vorhanden (Abschnitt 4.3) |
 | `-TrimAtEof` | ASCII-Dateien (Typ A) beim ersten Byte FFH (END OF FILE) abschneiden; Reste dahinter entfallen |
 | `-LegacyDirectoryScan` | Directory per Heuristik aus dem ganzen Image rekonstruieren (nur bei defektem Directory) |
 | `-NoAllocationCheck` | Belegungsplan nicht prüfen |
@@ -259,6 +274,7 @@ dokumentiert; das Skript schreibt `W E L S R F` in dieser Reihenfolge.
                       allocation_consistent, referenced_sectors, trailer_bytes_0x179_0x17F,
                       unallocated_references, cross_links, invalid_references,
                       orphan_sectors, issues, tracks },
+  "system_area":    [ { name, present, file, sectors: [ { record, track } ] } ],
   "files": [ … ]
 }
 ```
