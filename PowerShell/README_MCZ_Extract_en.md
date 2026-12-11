@@ -1,13 +1,14 @@
 # MCZ image tools
 
-Two PowerShell scripts for floppy images of the Zilog MCZ (RIO/ZDOS file system):
+Three PowerShell scripts for floppy images of the Zilog MCZ (RIO/ZDOS file system):
 
 | Script | Purpose |
 |---|---|
 | `Extract-MczImage.ps1` | Extracts all files with their metadata (`manifest.csv`, `.fileinfo`, timestamps). |
 | `MCZ-SectorExplorer.ps1` | Looks around in an image: allocation map, sectors, pointers, CRC, files. Read-only. |
+| `Update-MczCrc.ps1` | Calculates missing sector CRCs (stored CRC `0000`) and saves the result as a new image. |
 
-Language of both scripts: English.
+Language of all scripts: English.
 
 ## 1. Image format
 
@@ -160,7 +161,27 @@ Sector addresses are `<s> <t>` or `<s>/<t>` (sector, track, decimal; `0x..` also
 
 If the `DIRECTORY` descriptor is damaged, the explorer uses the same sector scan as the extractor and says so in `info`.
 
-## 4. Sample results
+## 4. Update-MczCrc.ps1
+
+Some images (for example utility disks) have the CRC `0000` in their sectors. The script calculates the missing CRCs and saves the result as a **new** image; the source image is never changed.
+
+```powershell
+.\Update-MczCrc.ps1 .\utility.MCZ                          # writes utility_crc.MCZ
+.\Update-MczCrc.ps1 .\utility.MCZ .\fixed.MCZ -ListOnly   # report only
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-Image` | Source image (mandatory, position 0). |
+| `-OutImage` | New image (position 1). Default: `<name>_crc<extension>` next to the source. Must differ from the source. |
+| `-IncludeBadHeaders` | Also calculate the CRC of sectors with CRC `0000` whose sector/track header is wrong. |
+| `-ListOnly` | Report only; write no file. |
+| `-Force` | Overwrite an existing `-OutImage`. |
+| `-Tracks`, `-SectorsPerTrack` | Geometry (77 / 32). |
+
+Rules: stored CRC `0000` and correct header: CRC is calculated and stored. Stored CRC `0000` and wrong header: unchanged (unless `-IncludeBadHeaders`). Stored CRC not `0000`: unchanged; wrong ones are reported as a warning. The script reads the new image back and reports how many sectors still have no CRC or a wrong CRC.
+
+## 5. Sample results
 
 | Image | Disk name | Used / free | Files |
 |---|---|---|---|
@@ -168,7 +189,7 @@ If the `DIRECTORY` descriptor is damaged, the explorer uses the same sector scan
 | `13-3208-02_RIO_COMMANDS_SOURCE_1_OF_2` | `13-3208-02 RIO CMD S1` | 2220 / 244 | 26 entries |
 | `13-3222-02_RIO_EDIT_SOURCES_REL_2_2` | `13-3222-02 RIO EDIT SRCS` | 773 / 1691 | 21 entries (DIRECTORY descriptor damaged) |
 
-## 5. Known limits
+## 6. Known limits
 
 - The meaning of the TRKMAP value `3` is not commented in the source.
 - Damaged sectors cannot be reconstructed; their content is lost (zero-filled on extraction).

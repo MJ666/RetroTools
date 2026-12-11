@@ -85,7 +85,7 @@ $MapSectors = 3
 $Latin1     = [Text.Encoding]::GetEncoding(28591)
 
 # --- Load the image -----------------------------------------------------------------------
-$Image = (Resolve-Path -LiteralPath $Image).Path
+$Image = (Convert-Path -LiteralPath $Image)
 $img   = [IO.File]::ReadAllBytes($Image)
 $nSec  = $Tracks * $SectorsPerTrack
 if ($img.Length -ne $nSec * $SectorSize) {

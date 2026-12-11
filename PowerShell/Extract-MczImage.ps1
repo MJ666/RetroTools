@@ -131,7 +131,7 @@ $DataSize   = 128
 $EndAddr    = 0xFFFF
 
 # --- Load the image -----------------------------------------------------------
-$Image = (Resolve-Path -LiteralPath $Image).Path
+$Image = (Convert-Path -LiteralPath $Image)
 $img   = [IO.File]::ReadAllBytes($Image)
 if (-not $OutDir) {
     $OutDir = Join-Path (Split-Path -Parent $Image) ([IO.Path]::GetFileNameWithoutExtension($Image) + '_extract')
@@ -162,7 +162,7 @@ function Fail([string]$Message) {
 if ($LogDetail) { $Log = $true }
 if ($Log) {
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-    $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+    $OutDir = (Convert-Path -LiteralPath $OutDir)
     $script:LogPath = Join-Path $OutDir 'extract.log'
     [IO.File]::WriteAllText($script:LogPath, '', $script:Utf8NoBom)
     $opts = @()
@@ -827,7 +827,7 @@ if (-not $NoMapCheck -and $MapTrack -lt $Tracks -and $SectorsPerTrack -ge 3) {
 
 # --- Extract the files --------------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+$OutDir = (Convert-Path -LiteralPath $OutDir)
 
 $manifest = New-Object System.Collections.Generic.List[object]
 $used = @{}

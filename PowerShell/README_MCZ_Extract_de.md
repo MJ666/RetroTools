@@ -1,13 +1,14 @@
 # MCZ-Image-Werkzeuge
 
-Zwei PowerShell-Skripte für Diskettenimages des Zilog MCZ (Dateisystem RIO/ZDOS):
+Drei PowerShell-Skripte für Diskettenimages des Zilog MCZ (Dateisystem RIO/ZDOS):
 
 | Skript | Zweck |
 |---|---|
 | `Extract-MczImage.ps1` | Extrahiert alle Dateien mit Metadaten (`manifest.csv`, `.fileinfo`, Zeitstempel). |
 | `MCZ-SectorExplorer.ps1` | Erkundet ein Image: Allocation Map, Sektoren, Zeiger, CRC, Dateien. Nur lesend. |
+| `Update-MczCrc.ps1` | Berechnet fehlende Sektor-CRCs (gespeicherte CRC `0000`) und speichert das Ergebnis als neues Image. |
 
-Sprache beider Skripte (Kommentare, Meldungen): Englisch.
+Sprache aller Skripte (Kommentare, Meldungen): Englisch.
 
 ## 1. Image-Format
 
@@ -160,7 +161,27 @@ Sektoradressen sind `<s> <t>` oder `<s>/<t>` (Sektor, Spur, dezimal; `0x..` geht
 
 Ist der `DIRECTORY`-Deskriptor beschädigt, nutzt der Explorer denselben Sektor-Scan wie das Extract-Skript und sagt das in `info`.
 
-## 4. Ergebnisse der Beispiel-Images
+## 4. Update-MczCrc.ps1
+
+Manche Images (zum Beispiel Utility-Disketten) haben in den Sektoren die CRC `0000`. Das Skript berechnet die fehlenden CRCs und speichert das Ergebnis als **neues** Image; das Quell-Image wird nie verändert.
+
+```powershell
+.\Update-MczCrc.ps1 .\utility.MCZ                          # schreibt utility_crc.MCZ
+.\Update-MczCrc.ps1 .\utility.MCZ .\fixed.MCZ -ListOnly   # nur Bericht
+```
+
+| Parameter | Bedeutung |
+|---|---|
+| `-Image` | Quell-Image (Pflicht, Position 0). |
+| `-OutImage` | Neues Image (Position 1). Standard: `<Name>_crc<Endung>` neben der Quelle. Muss sich vom Quell-Image unterscheiden. |
+| `-IncludeBadHeaders` | Auch die CRC von Sektoren mit CRC `0000` berechnen, deren Sektor-/Spur-Kopf falsch ist. |
+| `-ListOnly` | Nur berichten; keine Datei schreiben. |
+| `-Force` | Ein vorhandenes `-OutImage` überschreiben. |
+| `-Tracks`, `-SectorsPerTrack` | Geometrie (77 / 32). |
+
+Regeln: Gespeicherte CRC `0000` und korrekter Kopf: CRC wird berechnet und gespeichert. Gespeicherte CRC `0000` und falscher Kopf: unverändert (außer mit `-IncludeBadHeaders`). Gespeicherte CRC ungleich `0000`: unverändert; falsche werden als Warnung gemeldet. Das Skript liest das neue Image zurück und meldet, wie viele Sektoren noch keine oder eine falsche CRC haben.
+
+## 5. Ergebnisse der Beispiel-Images
 
 | Image | Diskettenname | Belegt / frei | Dateien |
 |---|---|---|---|
@@ -168,7 +189,7 @@ Ist der `DIRECTORY`-Deskriptor beschädigt, nutzt der Explorer denselben Sektor-
 | `13-3208-02_RIO_COMMANDS_SOURCE_1_OF_2` | `13-3208-02 RIO CMD S1` | 2220 / 244 | 26 Einträge |
 | `13-3222-02_RIO_EDIT_SOURCES_REL_2_2` | `13-3222-02 RIO EDIT SRCS` | 773 / 1691 | 21 Einträge (DIRECTORY-Deskriptor beschädigt) |
 
-## 5. Bekannte Grenzen
+## 6. Bekannte Grenzen
 
 - Die Bedeutung des TRKMAP-Wertes `3` ist im Quelltext nicht kommentiert.
 - Beschädigte Sektoren lassen sich nicht rekonstruieren; ihr Inhalt ist verloren (beim Extrahieren mit 0x00 gefüllt).
