@@ -12,7 +12,7 @@ Language of all scripts: English.
 
 ## 1. Image format
 
-- 77 tracks x 32 sectors x 136 bytes = 335104 bytes, stored in track/sector order.
+- 77 tracks x 32 sectors x 136 bytes = 335104 bytes, stored in track/sector order. Some images have a 78th track (track 77, 339456 bytes); the scripts detect this from the image size. The allocation map statistics (used/free sectors) always cover tracks 0-76.
 - Sector (136 bytes): sector number (`0x80 | sector`), track number, 128 data bytes, back pointer (2), forward pointer (2), CRC (2).
 - Pointers are (sector, track); `FFFF` marks the end of a chain.
 - CRC: CRC-16, polynomial `0x8005`, initial value 0, MSB first, stored big endian. It covers the 134 bytes before it (header, data, both pointers). A stored CRC of `0000` means "no CRC recorded" (utility disks); such a sector is treated as correct and counted separately.
@@ -91,7 +91,7 @@ For every directory entry the script writes the file, a `<file>.fileinfo` and on
 | `-RecoverOrphans` | Also extract descriptors without a directory entry as `ORPHAN_<sector>_<track>` (the name is lost; descriptors of deleted files may show up too). |
 | `-NoMapCheck` | Skip the allocation map check (see below). |
 | `-DotsToUnderscore` | `FORLIB.OBJ` becomes `FORLIB_OBJ` (as in the k1520DiskTool examples). The original name stays in `name=`. |
-| `-Tracks`, `-SectorsPerTrack` | Geometry (77 / 32). |
+| `-Tracks`, `-SectorsPerTrack` | Geometry. `-Tracks` is detected from the image size by default (335104 bytes = 77 tracks, 339456 bytes = 78 tracks); `-SectorsPerTrack` is 32. |
 
 ### Output
 
@@ -131,7 +131,7 @@ The descriptor dates are two-digit years (1977-1980 in the sample images). Windo
 | `-Interactive`, `-i` | Open the command prompt. This is the default without `-Command`; only needed together with `-Command`. |
 | `-MapTrack` | Optional. Track of the allocation map (default 23). `-MapTrack` alone and `-MapTrack 23` are both fine; normally omit it. |
 | `-NoColor` | Plain text output. |
-| `-Tracks`, `-SectorsPerTrack` | Geometry (77 / 32). |
+| `-Tracks`, `-SectorsPerTrack` | Geometry. `-Tracks` is detected from the image size by default (335104 bytes = 77 tracks, 339456 bytes = 78 tracks); `-SectorsPerTrack` is 32. |
 
 ### Commands
 
@@ -177,7 +177,7 @@ Some images (for example utility disks) have the CRC `0000` in their sectors. Th
 | `-IncludeBadHeaders` | Also calculate the CRC of sectors with CRC `0000` whose sector/track header is wrong. |
 | `-ListOnly` | Report only; write no file. |
 | `-Force` | Overwrite an existing `-OutImage`. |
-| `-Tracks`, `-SectorsPerTrack` | Geometry (77 / 32). |
+| `-Tracks`, `-SectorsPerTrack` | Geometry. `-Tracks` is detected from the image size by default (335104 bytes = 77 tracks, 339456 bytes = 78 tracks); `-SectorsPerTrack` is 32. |
 
 Rules: stored CRC `0000` and correct header: CRC is calculated and stored. Stored CRC `0000` and wrong header: unchanged (unless `-IncludeBadHeaders`). Stored CRC not `0000`: unchanged; wrong ones are reported as a warning. The script reads the new image back and reports how many sectors still have no CRC or a wrong CRC.
 

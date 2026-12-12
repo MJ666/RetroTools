@@ -12,7 +12,7 @@ Sprache aller Skripte (Kommentare, Meldungen): Englisch.
 
 ## 1. Image-Format
 
-- 77 Spuren x 32 Sektoren x 136 Bytes = 335104 Bytes, in Spur-/Sektor-Reihenfolge.
+- 77 Spuren x 32 Sektoren x 136 Bytes = 335104 Bytes, in Spur-/Sektor-Reihenfolge. Manche Images haben eine 78. Spur (Spur 77, 339456 Bytes); die Skripte erkennen das an der Image-Größe. Die Statistik der Allocation Map (belegte/freie Sektoren) umfasst immer die Spuren 0-76.
 - Sektor (136 Bytes): Sektornummer (`0x80 | Sektor`), Spurnummer, 128 Datenbytes, Rückwärtszeiger (2), Vorwärtszeiger (2), CRC (2).
 - Zeiger sind (Sektor, Spur); `FFFF` bedeutet Kettenende.
 - CRC: CRC-16, Polynom `0x8005`, Startwert 0, MSB zuerst, Big Endian gespeichert. Sie deckt die 134 Bytes davor ab (Kopf, Daten, beide Zeiger). Eine gespeicherte CRC `0000` bedeutet „keine CRC aufgezeichnet“ (Utility-Disketten); so ein Sektor gilt als korrekt und wird getrennt gezählt.
@@ -91,7 +91,7 @@ Für jeden Directory-Eintrag schreibt das Skript die Datei, eine `<Datei>.filein
 | `-RecoverOrphans` | Deskriptoren ohne Directory-Eintrag zusätzlich als `ORPHAN_<Sektor>_<Spur>` extrahieren (der Name ist verloren; auch Deskriptoren gelöschter Dateien können auftauchen). |
 | `-NoMapCheck` | Allocation-Map-Prüfung überspringen (siehe unten). |
 | `-DotsToUnderscore` | `FORLIB.OBJ` wird zu `FORLIB_OBJ` (wie in den k1520DiskTool-Beispielen). Der Originalname bleibt in `name=`. |
-| `-Tracks`, `-SectorsPerTrack` | Geometrie (77 / 32). |
+| `-Tracks`, `-SectorsPerTrack` | Geometrie. `-Tracks` wird standardmäßig aus der Image-Größe erkannt (335104 Bytes = 77 Spuren, 339456 Bytes = 78 Spuren); `-SectorsPerTrack` ist 32. |
 
 ### Ausgabe
 
@@ -131,7 +131,7 @@ Die Deskriptor-Daten haben zweistellige Jahre (in den Beispiel-Images 1977-1980)
 | `-Interactive`, `-i` | Kommando-Prompt öffnen. Das ist ohne `-Command` der Standard; nur zusammen mit `-Command` nötig. |
 | `-MapTrack` | Optional. Spur der Allocation Map (Standard 23). `-MapTrack` allein und `-MapTrack 23` sind beide zulässig; normalerweise weglassen. |
 | `-NoColor` | Ausgabe ohne Farben. |
-| `-Tracks`, `-SectorsPerTrack` | Geometrie (77 / 32). |
+| `-Tracks`, `-SectorsPerTrack` | Geometrie. `-Tracks` wird standardmäßig aus der Image-Größe erkannt (335104 Bytes = 77 Spuren, 339456 Bytes = 78 Spuren); `-SectorsPerTrack` ist 32. |
 
 ### Kommandos
 
@@ -177,7 +177,7 @@ Manche Images (zum Beispiel Utility-Disketten) haben in den Sektoren die CRC `00
 | `-IncludeBadHeaders` | Auch die CRC von Sektoren mit CRC `0000` berechnen, deren Sektor-/Spur-Kopf falsch ist. |
 | `-ListOnly` | Nur berichten; keine Datei schreiben. |
 | `-Force` | Ein vorhandenes `-OutImage` überschreiben. |
-| `-Tracks`, `-SectorsPerTrack` | Geometrie (77 / 32). |
+| `-Tracks`, `-SectorsPerTrack` | Geometrie. `-Tracks` wird standardmäßig aus der Image-Größe erkannt (335104 Bytes = 77 Spuren, 339456 Bytes = 78 Spuren); `-SectorsPerTrack` ist 32. |
 
 Regeln: Gespeicherte CRC `0000` und korrekter Kopf: CRC wird berechnet und gespeichert. Gespeicherte CRC `0000` und falscher Kopf: unverändert (außer mit `-IncludeBadHeaders`). Gespeicherte CRC ungleich `0000`: unverändert; falsche werden als Warnung gemeldet. Das Skript liest das neue Image zurück und meldet, wie viele Sektoren noch keine oder eine falsche CRC haben.
 

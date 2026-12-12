@@ -108,7 +108,7 @@
 param(
     [Parameter(Mandatory, Position = 0)][string]$Image,
     [string]$OutDir,
-    [int]$Tracks = 77,
+    [int]$Tracks = 0,
     [int]$SectorsPerTrack = 32,
     [switch]$ListOnly,
     [switch]$TextCrLf,
@@ -174,6 +174,12 @@ if ($Log) {
     Add-LogLine "OutDir: $OutDir"
 }
 
+# Number of tracks: 0 = detect from the image size (77 tracks = 335104 bytes, 78 tracks = 339456 bytes, ...)
+if ($Tracks -le 0) {
+    $trackBytes = $SectorsPerTrack * $SectorSize
+    if (($img.Length % $trackBytes) -eq 0 -and ($img.Length / $trackBytes) -ge 24) { $Tracks = [int]($img.Length / $trackBytes) }
+    else { $Tracks = 77; Write-Log ('Image size {0} bytes is not a whole number of tracks; assuming 77 tracks.' -f $img.Length) 'WARN' }
+}
 $expected = $Tracks * $SectorsPerTrack * $SectorSize
 if ($img.Length -ne $expected) {
     Write-Log ("Image size {0} bytes, expected {1} ({2} x {3} x {4}). Check the layout." -f `
@@ -781,8 +787,9 @@ if (-not $NoMapCheck -and $MapTrack -lt $Tracks -and $SectorsPerTrack -ge 3) {
         return ((($mapData[0x18 + 4 * $t + ($k -shr 3)] -shr (7 - ($k -band 7))) -band 1) -eq 1)
     }
     $bmUsed = 0
-    for ($t = 0; $t -lt $Tracks; $t++) { for ($k = 0; $k -lt $SectorsPerTrack; $k++) { if (Test-MapBit $k $t) { $bmUsed++ } } }
-    $bmFree = $nSec - $bmUsed
+    $statTracks = [math]::Min($Tracks, 77)      # the statistics cover tracks 0-76 only, also on images with a 78th track
+    for ($t = 0; $t -lt $statTracks; $t++) { for ($k = 0; $k -lt $SectorsPerTrack; $k++) { if (Test-MapBit $k $t) { $bmUsed++ } } }
+    $bmFree = $statTracks * $SectorsPerTrack - $bmUsed
     if ($mUsed -eq $bmUsed -and $mFree -eq $bmFree) {
         Write-Log "Allocation map check: statistics agree with the bitmap ($bmUsed used, $bmFree free)"
     } else {

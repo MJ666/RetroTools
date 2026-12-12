@@ -57,6 +57,10 @@
 .PARAMETER NoColor
     Plain text output without colors.
 
+.PARAMETER Tracks
+    Number of tracks. Default: detected from the image size (77 tracks = 335104 bytes, 78 tracks = 339456 bytes).
+    The allocation map statistics (used/free sectors) always cover tracks 0-76.
+
 .EXAMPLE
     .\MCZ-SectorExplorer.ps1 .\13-3001-03_MCZ-PDS_RIO_2-2.MCZ -Interactive
 
@@ -71,7 +75,7 @@ param(
     [switch]$MapTrack,
     [Parameter(Position = 1)][int]$MapTrackNo = 23,
     [switch]$NoColor,
-    [int]$Tracks = 77,
+    [int]$Tracks = 0,
     [int]$SectorsPerTrack = 32
 )
 
@@ -87,7 +91,16 @@ $Latin1     = [Text.Encoding]::GetEncoding(28591)
 # --- Load the image -----------------------------------------------------------------------
 $Image = (Convert-Path -LiteralPath $Image)
 $img   = [IO.File]::ReadAllBytes($Image)
+# Number of tracks: 0 = detect from the image size (77 tracks = 335104 bytes, 78 tracks = 339456 bytes, ...)
+if ($Tracks -le 0) {
+    $trackBytes = $SectorsPerTrack * $SectorSize
+    if (($img.Length % $trackBytes) -eq 0 -and ($img.Length / $trackBytes) -ge 24) { $Tracks = [int]($img.Length / $trackBytes) }
+    else { $Tracks = 77; Write-Warning ('Image size {0} bytes is not a whole number of tracks; assuming 77 tracks.' -f $img.Length) }
+}
 $nSec  = $Tracks * $SectorsPerTrack
+# the allocation map statistics (used/free sectors) cover tracks 0-76 only, also on images with a 78th track
+$StatTracks = [math]::Min($Tracks, 77)
+$statSec    = $StatTracks * $SectorsPerTrack
 if ($img.Length -ne $nSec * $SectorSize) {
     Write-Warning ("Image size {0} bytes, expected {1} ({2} x {3} x {4})." -f $img.Length, ($nSec * $SectorSize), $Tracks, $SectorsPerTrack, $SectorSize)
 }
@@ -231,7 +244,7 @@ function Get-AllocBit([int]$k, [int]$t) {
     return ((($b -shr $sh) -band 1) -eq 1)
 }
 $bmUsed = 0
-for ($t = 0; $t -lt $Tracks; $t++) {
+for ($t = 0; $t -lt $StatTracks; $t++) {
     for ($k = 0; $k -lt $SectorsPerTrack; $k++) { if (Get-AllocBit $k $t) { $bmUsed++ } }
 }
 
@@ -499,7 +512,7 @@ function Get-TrkMapName([int]$v) {
 }
 
 function Cmd-Info {
-    $freeBm = $nSec - $bmUsed
+    $freeBm = $statSec - $bmUsed
     Write-Host ('Image            : {0}' -f $Image)
     Write-Host ('Size             : {0} bytes, {1} tracks x {2} sectors x {3} bytes' -f $img.Length, $Tracks, $SectorsPerTrack, $SectorSize)
     Write-Host ('Allocation map   : track {0}, sectors 0-{1}' -f $MapTrackNo, ($MapSectors - 1))
@@ -512,7 +525,7 @@ function Cmd-Info {
     $ok2 = if ($map.Free -eq $freeBm) { 'matches bitmap' } else { "DIFFERS from bitmap ($freeBm)" }
     Write-Host ('Used sectors     : {0}  ({1})' -f $map.Used, $ok1)
     Write-Host ('Free sectors     : {0}  ({1})' -f $map.Free, $ok2)
-    Write-Host ('Used + free      : {0} (disk has {1} sectors)' -f ($map.Used + $map.Free), $nSec)
+    Write-Host ('Used + free      : {0} (statistics cover {1} sectors, tracks 0-{2})' -f ($map.Used + $map.Free), $statSec, ($StatTracks - 1))
     Write-Host 'TRKMAP (0x150-0x176, one nibble per track):'
     $t = 0
     while ($t -lt $Tracks) {
@@ -722,10 +735,10 @@ function Cmd-Find([string[]]$a) {
 function Cmd-Check {
     $problems = 0
     Write-Host '--- Statistics vs. bitmap ---'
-    $freeBm = $nSec - $bmUsed
+    $freeBm = $statSec - $bmUsed
     if ($map.Used -eq $bmUsed -and $map.Free -eq $freeBm) { Out-Color ('OK    used {0} / free {1} agree with the bitmap' -f $map.Used, $map.Free) 'Green' }
     else { Out-Color ('DIFF  statistics used {0} / free {1}, bitmap used {2} / free {3}' -f $map.Used, $map.Free, $bmUsed, $freeBm) 'Yellow'; $problems++ }
-    if (($map.Used + $map.Free) -ne $nSec) { Out-Color ('DIFF  used + free = {0}, disk has {1} sectors' -f ($map.Used + $map.Free), $nSec) 'Yellow'; $problems++ }
+    if (($map.Used + $map.Free) -ne $statSec) { Out-Color ('DIFF  used + free = {0}, statistics should cover {1} sectors' -f ($map.Used + $map.Free), $statSec) 'Yellow'; $problems++ }
     foreach ($m in $mapProblems) { Out-Color "DIFF  $m" 'Yellow'; $problems++ }
 
     Write-Host '--- Bitmap vs. files ---'
@@ -935,8 +948,8 @@ if ($Command) {
 Write-Host ('MCZ Sector Explorer - {0}' -f (Split-Path -Leaf $Image))
 Write-Host ('Disk "{0}", {1} used / {2} free sectors, {3} directory entries. Type "help".' -f $map.Name.TrimEnd('.', ' '), $map.Used, $map.Free, $files.Count)
 Write-Host ('Allocation map read from track {0}, sectors 0-{1}.' -f $MapTrackNo, ($MapSectors - 1))
-if (($map.Used + $map.Free) -ne $nSec -or $map.Used -ne $bmUsed) {
-    Out-Color ('WARNING: the map on track {0} does not look like an allocation map (used {1} + free {2} <> {3} sectors, bitmap has {4} used). Wrong -MapTrack?' -f $MapTrackNo, $map.Used, $map.Free, $nSec, $bmUsed) 'Yellow'
+if (($map.Used + $map.Free) -ne $statSec -or $map.Used -ne $bmUsed) {
+    Out-Color ('WARNING: the map on track {0} does not look like an allocation map (used {1} + free {2} <> {3} sectors, bitmap has {4} used). Wrong -MapTrack?' -f $MapTrackNo, $map.Used, $map.Free, $statSec, $bmUsed) 'Yellow'
 }
 while ($true) {
     $line = Read-Host 'mcz'

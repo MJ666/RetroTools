@@ -33,7 +33,7 @@
     Overwrite -OutImage if it already exists.
 
 .PARAMETER Tracks
-    Number of tracks (default 77).
+    Number of tracks. Default: detected from the image size (77 tracks = 335104 bytes, 78 tracks = 339456 bytes).
 
 .PARAMETER SectorsPerTrack
     Sectors per track (default 32).
@@ -52,7 +52,7 @@ param(
     [switch]$IncludeBadHeaders,
     [switch]$ListOnly,
     [switch]$Force,
-    [int]$Tracks = 77,
+    [int]$Tracks = 0,
     [int]$SectorsPerTrack = 32
 )
 
@@ -72,6 +72,12 @@ if (-not $ListOnly -and (Test-Path -LiteralPath $OutFull) -and -not $Force) {
 }
 
 $img  = [IO.File]::ReadAllBytes($Image)
+# Number of tracks: 0 = detect from the image size (77 tracks = 335104 bytes, 78 tracks = 339456 bytes, ...)
+if ($Tracks -le 0) {
+    $trackBytes = $SectorsPerTrack * $SectorSize
+    if (($img.Length % $trackBytes) -eq 0 -and ($img.Length / $trackBytes) -ge 24) { $Tracks = [int]($img.Length / $trackBytes) }
+    else { $Tracks = 77; Write-Warning ('Image size {0} bytes is not a whole number of tracks; assuming 77 tracks.' -f $img.Length) }
+}
 $nSec = $Tracks * $SectorsPerTrack
 if ($img.Length -ne $nSec * $SectorSize) {
     throw ("Image size {0} bytes, expected {1} ({2} x {3} x {4})." -f $img.Length, ($nSec * $SectorSize), $Tracks, $SectorsPerTrack, $SectorSize)
